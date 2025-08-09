@@ -1,8 +1,11 @@
 <template>
     <div class="min-h-screen bg-gradient-to-br from-blue-50 to-purple-100 py-10">
         <div class="max-w-2xl mx-auto bg-white shadow-lg rounded-lg p-8">
-            <h1 class="text-3xl font-extrabold text-purple-700 mb-6 text-center">Publicaciones de Bariloche</h1>
+            <h1 class="text-3xl font-extrabold text-purple-700 mb-6 text-center">
+                Publicaciones de Bariloche
+            </h1>
 
+            <!-- Crear publicación -->
             <form @submit.prevent="createPublication" class="mb-8 bg-purple-50 p-6 rounded-lg shadow">
                 <input v-model="form.title" type="text" placeholder="Título"
                     class="border-2 border-purple-300 p-3 w-full mb-4 rounded focus:outline-none focus:border-purple-500"
@@ -17,50 +20,74 @@
                 <div v-if="error" class="mt-2 text-red-500 text-sm">{{ error }}</div>
             </form>
 
+            <!-- Lista -->
             <div v-if="publications.length === 0" class="text-center text-gray-500">No hay publicaciones aún.</div>
 
             <div v-for="pub in publications" :key="pub.id"
                 class="bg-white border border-purple-100 p-6 mb-6 rounded-lg shadow hover:shadow-xl transition-shadow">
                 <h2 class="text-xl font-bold text-blue-700 mb-2">{{ pub.title }}</h2>
-                <p class="mb-2 text-gray-700">{{ pub.description }}</p>
+                <p class="mb-2 text-gray-700 whitespace-pre-line">{{ pub.description }}</p>
                 <img v-if="imgUrl(pub)" :src="imgUrl(pub)" class="max-w-xs my-2 rounded shadow" />
-                <div class="flex items-center mt-2">
-                    <svg class="w-5 h-5 text-purple-400 mr-2" fill="currentColor" viewBox="0 0 20 20">
-                        <path d="M10 10a4 4 0 100-8 4 4 0 000 8zm-6 8a6 6 0 1112 0H4z" />
-                    </svg>
-                    <small class="text-gray-600">Por: {{ pub.user?.name }}</small>
+
+                <div class="flex items-center justify-between mt-3">
+                    <div class="flex items-center">
+                        <svg class="w-5 h-5 text-purple-400 mr-2" fill="currentColor" viewBox="0 0 20 20">
+                            <path d="M10 10a4 4 0 100-8 4 4 0 000 8zm-6 8a6 6 0 1112 0H4z" />
+                        </svg>
+                        <small class="text-gray-600">Por: {{ pub.user?.name }}</small>
+                    </div>
+
+                    <!-- LIKE -->
+                    <button @click="toggleLike(pub)" class="flex items-center gap-1 text-purple-600 hover:opacity-80">
+                        <span v-if="pub.liked" aria-label="Quitar like">❤️</span>
+                        <span v-else aria-label="Dar like">🤍</span>
+                        <span class="text-sm">{{ pub.likes_count || 0 }}</span>
+                    </button>
                 </div>
+            </div>
+
+            <!-- Sentinel para scroll infinito -->
+            <div ref="sentinel" class="h-8 flex items-center justify-center text-sm text-gray-500">
+                <span v-if="loadingMore">Cargando…</span>
+                <span v-else-if="!nextUrl && publications.length">No hay más publicaciones</span>
             </div>
         </div>
     </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onBeforeUnmount } from 'vue'
 
-// Usamos el axios global configurado en bootstrap.js
+// axios ya viene con baseURL '/api' desde bootstrap.js
 const api = window.axios
 
+// Estado
 const publications = ref([])
 const form = ref({ title: '', description: '', image: null })
 const loading = ref(false)
 const error = ref('')
 
-// Si el backend devuelve image_url úsalo; si no, arma /storage/<path>
-const imgUrl = (pub) => pub.image_url ?? (pub.image ? `/storage/${pub.image}` : '')
+// Infinite scroll
+const nextUrl = ref(null)
+const loadingMore = ref(false)
+const sentinel = ref(null)
+let observer = null
 
+// Helpers
+const imgUrl = (pub) => pub.image_url ?? (pub.image ? `/storage/${pub.image}` : '')
 const onFileChange = (e) => { form.value.image = e.target.files[0] }
 
-async function fetchPublications() {
-    try {
-        const res = await api.get('/publications')
-        // Soporta paginado (data.data) o array directo (data)
-        publications.value = res.data?.data ?? res.data ?? []
-    } catch (e) {
-        error.value = 'No se pudieron cargar las publicaciones.'
-    }
+// Cargar publicaciones (soporta cursorPaginate)
+async function fetchPublications(url = '/publications') {
+    const { data } = await api.get(url)
+    const items = data.data ?? data
+    // evitar duplicados
+    const seen = new Set(publications.value.map(p => p.id))
+    publications.value.push(...items.filter(p => !seen.has(p.id)))
+    nextUrl.value = data.next_page_url ? data.next_page_url.replace('/api', '') : null
 }
 
+// Crear publicación
 async function createPublication() {
     loading.value = true
     error.value = ''
@@ -71,19 +98,54 @@ async function createPublication() {
     if (form.value.image) fd.append('image', form.value.image)
 
     try {
-        await api.post('/publications', fd, {
-            headers: { 'Content-Type': 'multipart/form-data' }
-        })
+        await api.post('/publications', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
         form.value = { title: '', description: '', image: null }
+        // refrescar lista desde cero
+        publications.value = []
+        nextUrl.value = null
         await fetchPublications()
     } catch (e) {
-        error.value = 'Error al publicar. Verifica los datos.'
+        error.value = e.response?.data?.message || 'Error al publicar. Verifica los datos.'
     } finally {
         loading.value = false
     }
 }
 
-onMounted(fetchPublications)
+// Toggle like
+async function toggleLike(pub) {
+    try {
+        if (pub.liked) {
+            const { data } = await api.delete(`/publications/${pub.id}/like`)
+            pub.liked = data.liked
+            pub.likes_count = data.count
+        } else {
+            const { data } = await api.post(`/publications/${pub.id}/like`)
+            pub.liked = data.liked
+            pub.likes_count = data.count
+        }
+    } catch (e) {
+        console.error(e)
+    }
+}
+
+// Observer para scroll infinito
+function startObserver() {
+    observer = new IntersectionObserver(async (entries) => {
+        if (entries[0].isIntersecting && nextUrl.value && !loadingMore.value) {
+            loadingMore.value = true
+            try { await fetchPublications(nextUrl.value) } finally { loadingMore.value = false }
+        }
+    }, { rootMargin: '200px' })
+    if (sentinel.value) observer.observe(sentinel.value)
+}
+
+onMounted(async () => {
+    await fetchPublications()
+    startObserver()
+})
+onBeforeUnmount(() => {
+    if (observer && sentinel.value) observer.unobserve(sentinel.value)
+})
 </script>
 
 <style scoped>

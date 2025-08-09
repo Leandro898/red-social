@@ -12,18 +12,23 @@ class PublicationController extends Controller
 {
     public function index()
     {
-        $pubs = Publication::with('user')
-            ->latest()
-            ->paginate(10);
+        $userId = auth()->id();
 
-        // Mapear URL pública de la imagen
+        $pubs = \App\Models\Publication::with('user')
+            ->withCount('likes')
+            ->withCount(['likes as liked_by_me' => fn($q) => $q->where('user_id', $userId)])
+            ->latest()
+            ->cursorPaginate(5); // 👈 scroll infinito
+
         $pubs->getCollection()->transform(function ($p) {
-            $p->image_url = $p->image ? Storage::url($p->image) : null;
+            $p->image_url = $p->image ? \Storage::url($p->image) : null;
+            $p->liked = (bool) ($p->liked_by_me ?? 0);
             return $p;
         });
 
         return response()->json($pubs);
     }
+
 
     public function store(Request $request)
     {

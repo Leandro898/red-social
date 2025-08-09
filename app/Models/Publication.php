@@ -17,4 +17,10 @@ class Publication extends Model
     {
         return $this->belongsTo(User::class);
     }
+
+    /* Relación con los "likes" */
+    public function likes()
+    {
+        return $this->hasMany(Like::class);
+    }
 }
