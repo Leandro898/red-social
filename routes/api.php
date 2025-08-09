@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\PublicationController;
 use App\Http\Controllers\LikeController;
 use Illuminate\Http\Request;
+use App\Http\Controllers\CommentController;
 
 Route::apiResource('publications', PublicationController::class);
 
@@ -28,4 +29,13 @@ Route::get('debug/cookies', function (Request $r) {
 
 Route::middleware('auth:sanctum')->get('debug/me', function (Request $r) {
     return $r->user();
+});
+
+
+// Rutas para manejar Comentarios
+Route::get('publications/{publication}/comments', [CommentController::class, 'index']);
+
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('publications/{publication}/comments', [CommentController::class, 'store']);
+    Route::delete('comments/{comment}', [CommentController::class, 'destroy']);
 });

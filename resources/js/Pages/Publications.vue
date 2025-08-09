@@ -38,11 +38,48 @@
                     </div>
 
                     <!-- LIKE -->
-                    <button @click="toggleLike(pub)" class="flex items-center gap-1 text-purple-600 hover:opacity-80">
+                    <button @click="toggleLike(pub)" class="flex items-center gap-1 text-purple-600 hover:opacity-80"
+                        :disabled="pub.__likeLoading">
                         <span v-if="pub.liked" aria-label="Quitar like">❤️</span>
                         <span v-else aria-label="Dar like">🤍</span>
                         <span class="text-sm">{{ pub.likes_count || 0 }}</span>
                     </button>
+                </div>
+
+                <!-- Comentarios -->
+                <div class="mt-4 border-t pt-4">
+                    <!-- Form nuevo comentario -->
+                    <div class="flex gap-2 items-start mb-3">
+                        <input v-model="newComment[pub.id]" @keyup.enter="addComment(pub)" type="text"
+                            placeholder="Escribe un comentario…" class="flex-1 border rounded px-3 py-2" />
+                        <button @click="addComment(pub)"
+                            class="px-3 py-2 bg-purple-600 rounded hover:opacity-90">
+                            Comentar
+                        </button>
+                    </div>
+
+                    <!-- Botón cargar comentarios / estado -->
+                    <div v-if="!commentsMap[pub.id]?.items?.length">
+                        <button @click="fetchComments(pub)" class="text-sm text-purple-600 hover:underline">
+                            Ver comentarios
+                        </button>
+                    </div>
+
+                    <!-- Lista de comentarios -->
+                    <ul v-else class="space-y-2">
+                        <li v-for="c in commentsMap[pub.id].items" :key="c.id" class="text-sm">
+                            <strong>{{ c.user?.name }}:</strong> {{ c.body }}
+                            <small class="text-gray-500"> · {{ formatDate(c.created_at) }}</small>
+                        </li>
+                    </ul>
+
+                    <!-- Cargar más -->
+                    <div v-if="commentsMap[pub.id]?.next" class="mt-2">
+                        <button @click="fetchComments(pub, commentsMap[pub.id].next)"
+                            class="text-xs text-blue-600 hover:underline" :disabled="commentsMap[pub.id].loading">
+                            {{ commentsMap[pub.id].loading ? 'Cargando…' : 'Cargar más' }}
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -61,10 +98,11 @@ import { ref, onMounted, onBeforeUnmount } from 'vue'
 // axios ya viene con baseURL '/api' desde bootstrap.js
 const api = window.axios
 
-// 👇 cliente "root" SIN /api para pedir el csrf-cookie
+// cliente "root" para csrf/login (solo para PRUEBAS en dev)
 const root = window.axios.create({
-    baseURL: '/',           // <— clave: raíz del sitio
-    withCredentials: true,  // envía cookies
+    baseURL: 'http://localhost:8000',
+    withCredentials: true,
+    headers: { Accept: 'application/json' },
 })
 
 // Estado
@@ -79,17 +117,23 @@ const loadingMore = ref(false)
 const sentinel = ref(null)
 let observer = null
 
+// Comentarios
+const commentsMap = ref({}) // { [pubId]: { items: [], next: null, loading: false } }
+const newComment = ref({})  // { [pubId]: 'texto' }
+
 // Helpers
 const imgUrl = (pub) => pub.image_url ?? (pub.image ? `/storage/${pub.image}` : '')
 const onFileChange = (e) => { form.value.image = e.target.files[0] }
+const formatDate = (iso) => new Date(iso).toLocaleString()
 
-// Cargar publicaciones (soporta cursorPaginate)
+// Cargar publicaciones (paginación clásica)
 async function fetchPublications(url = '/publications') {
     const { data } = await api.get(url)
     const items = data.data ?? data
     // evitar duplicados
     const seen = new Set(publications.value.map(p => p.id))
     publications.value.push(...items.filter(p => !seen.has(p.id)))
+    // usar el next tal cual lo da la API
     nextUrl.value = data.next_page_url || null
 }
 
@@ -117,9 +161,12 @@ async function createPublication() {
     }
 }
 
-// Toggle like
+// Toggle like (con lock simple)
 async function toggleLike(pub) {
     try {
+        if (pub.__likeLoading) return
+        pub.__likeLoading = true
+
         if (pub.liked) {
             const { data } = await api.delete(`/publications/${pub.id}/like`)
             pub.liked = data.liked
@@ -130,11 +177,44 @@ async function toggleLike(pub) {
             pub.likes_count = data.count
         }
     } catch (e) {
-        console.error(e)
+        console.error('like error', e.response?.status, e.response?.data)
+    } finally {
+        pub.__likeLoading = false
     }
 }
 
+// Comentarios
+async function fetchComments(pub, url = null) {
+    const key = pub.id
+    if (!commentsMap.value[key]) commentsMap.value[key] = { items: [], next: null, loading: false }
 
+    const st = commentsMap.value[key]
+    if (st.loading) return
+
+    st.loading = true
+    try {
+        const endpoint = url || `/publications/${key}/comments`
+        const { data } = await api.get(endpoint)
+        const items = data.data ?? data
+        st.items.push(...items)
+        st.next = data.next_page_url || null
+    } finally {
+        st.loading = false
+    }
+}
+
+async function addComment(pub) {
+    const text = (newComment.value[pub.id] || '').trim()
+    if (!text) return
+    try {
+        const { data } = await api.post(`/publications/${pub.id}/comments`, { body: text })
+        if (!commentsMap.value[pub.id]) commentsMap.value[pub.id] = { items: [], next: null, loading: false }
+        commentsMap.value[pub.id].items.unshift(data) // prepend
+        newComment.value[pub.id] = ''
+    } catch (e) {
+        console.error('comment error', e.response?.status, e.response?.data)
+    }
+}
 
 // Observer para scroll infinito
 function startObserver() {
@@ -148,23 +228,17 @@ function startObserver() {
 }
 
 onMounted(async () => {
-    // 1) Cookie CSRF
-    await root.get('http://localhost:8000/sanctum/csrf-cookie', { withCredentials: true })
+    // PRUEBA: login aquí. En producción mover a tu flujo de auth.
+    await root.get('/sanctum/csrf-cookie')
+    await root.post('/login', { email: 'usuario@demo.com', password: 'password' })
 
-    // 2) LOGIN (usa un user real)
-    await root.post('http://localhost:8000/login',
-        { email: 'usuario@demo.com', password: 'password' },
-        { withCredentials: true, headers: { Accept: 'application/json' } }
-    )
-
-    // 3) Ahora sí, ya hay sesión
     await fetchPublications()
     startObserver()
 })
 
-
-
-
+onBeforeUnmount(() => {
+    if (observer) observer.disconnect()
+})
 </script>
 
 <style scoped>

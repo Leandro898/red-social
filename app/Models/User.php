@@ -45,4 +45,12 @@ class User extends Authenticatable
             'password' => 'hashed',
         ];
     }
+
+    /**
+     * Relación con los "comentarios"
+     */
+    public function comments()
+    {
+        return $this->hasMany(Comment::class);
+    }
 }

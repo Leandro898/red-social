@@ -23,4 +23,10 @@ class Publication extends Model
     {
         return $this->hasMany(Like::class);
     }
+
+    /* Relación con los "comentarios" */
+    public function comments()
+    {
+        return $this->hasMany(Comment::class)->latest();
+    }
 }

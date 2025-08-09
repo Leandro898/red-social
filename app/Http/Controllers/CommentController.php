@@ -1,0 +1,49 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Comment;
+use App\Models\Publication;
+use Illuminate\Http\Request;
+
+class CommentController extends Controller
+{
+    // GET /api/publications/{publication}/comments
+    public function index(Publication $publication)
+    {
+        $comments = $publication->comments()
+            ->with('user:id,name')
+            ->paginate(10);
+
+        return response()->json($comments);
+    }
+
+    // POST /api/publications/{publication}/comments
+    public function store(Request $request, Publication $publication)
+    {
+        $data = $request->validate([
+            'body' => ['required', 'string', 'max:1000'],
+        ]);
+
+        $comment = Comment::create([
+            'publication_id' => $publication->id,
+            'user_id' => $request->user()->id,
+            'body' => $data['body'],
+        ]);
+
+        $comment->load('user:id,name');
+
+        return response()->json($comment, 201);
+    }
+
+    // DELETE /api/comments/{comment}
+    public function destroy(Request $request, Comment $comment)
+    {
+        if ($request->user()->id !== $comment->user_id) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
+        $comment->delete();
+
+        return response()->json(['deleted' => true]);
+    }
+}
