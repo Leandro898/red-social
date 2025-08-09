@@ -3,11 +3,29 @@
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\PublicationController;
 use App\Http\Controllers\LikeController;
+use Illuminate\Http\Request;
 
 Route::apiResource('publications', PublicationController::class);
 
 Route::get('ping', fn() => 'pong');
 
 /** Rutas para manejar Likes  */
-Route::post('publications/{publication}/like', [LikeController::class, 'store'])->middleware('auth');
-Route::delete('publications/{publication}/like', [LikeController::class, 'destroy'])->middleware('auth');
+Route::post('publications/{publication}/like', [LikeController::class, 'store'])->middleware('auth:sanctum');
+Route::delete('publications/{publication}/like', [LikeController::class, 'destroy'])->middleware('auth:sanctum');
+
+Route::middleware('auth:sanctum')->get('/me', function (Request $request) {
+    return $request->user();
+});
+
+
+Route::get('debug/cookies', function (Request $r) {
+    // Qué cookies llegan a la API
+    return response()->json([
+        'cookies' => $r->cookies->all(),
+        'session_id' => $r->cookie(config('session.cookie')),
+    ]);
+});
+
+Route::middleware('auth:sanctum')->get('debug/me', function (Request $r) {
+    return $r->user();
+});

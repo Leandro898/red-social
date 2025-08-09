@@ -29,4 +29,47 @@ Route::middleware('auth')->group(function () {
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
 
+
+Route::get('/whoami', function () {
+    return [
+        'auth' => auth()->check(),
+        'user' => auth()->user(),
+        'session_id' => session()->getId(),
+        'all_session' => session()->all(), // si querés mirar contenido
+    ];
+});
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 require __DIR__.'/auth.php';

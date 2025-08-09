@@ -61,6 +61,12 @@ import { ref, onMounted, onBeforeUnmount } from 'vue'
 // axios ya viene con baseURL '/api' desde bootstrap.js
 const api = window.axios
 
+// 👇 cliente "root" SIN /api para pedir el csrf-cookie
+const root = window.axios.create({
+    baseURL: '/',           // <— clave: raíz del sitio
+    withCredentials: true,  // envía cookies
+})
+
 // Estado
 const publications = ref([])
 const form = ref({ title: '', description: '', image: null })
@@ -84,7 +90,7 @@ async function fetchPublications(url = '/publications') {
     // evitar duplicados
     const seen = new Set(publications.value.map(p => p.id))
     publications.value.push(...items.filter(p => !seen.has(p.id)))
-    nextUrl.value = data.next_page_url ? data.next_page_url.replace('/api', '') : null
+    nextUrl.value = data.next_page_url || null
 }
 
 // Crear publicación
@@ -128,6 +134,8 @@ async function toggleLike(pub) {
     }
 }
 
+
+
 // Observer para scroll infinito
 function startObserver() {
     observer = new IntersectionObserver(async (entries) => {
@@ -140,12 +148,23 @@ function startObserver() {
 }
 
 onMounted(async () => {
+    // 1) Cookie CSRF
+    await root.get('http://localhost:8000/sanctum/csrf-cookie', { withCredentials: true })
+
+    // 2) LOGIN (usa un user real)
+    await root.post('http://localhost:8000/login',
+        { email: 'usuario@demo.com', password: 'password' },
+        { withCredentials: true, headers: { Accept: 'application/json' } }
+    )
+
+    // 3) Ahora sí, ya hay sesión
     await fetchPublications()
     startObserver()
 })
-onBeforeUnmount(() => {
-    if (observer && sentinel.value) observer.unobserve(sentinel.value)
-})
+
+
+
+
 </script>
 
 <style scoped>
