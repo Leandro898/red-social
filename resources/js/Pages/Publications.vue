@@ -53,7 +53,7 @@
                         <input v-model="newComment[pub.id]" @keyup.enter="addComment(pub)" type="text"
                             placeholder="Escribe un comentario…" class="flex-1 border rounded px-3 py-2" />
                         <button @click="addComment(pub)"
-                            class="px-3 py-2 bg-purple-600 rounded hover:opacity-90">
+                            class="px-3 py-2 bg-purple-600 text-white rounded hover:opacity-90">
                             Comentar
                         </button>
                     </div>
@@ -67,9 +67,35 @@
 
                     <!-- Lista de comentarios -->
                     <ul v-else class="space-y-2">
-                        <li v-for="c in commentsMap[pub.id].items" :key="c.id" class="text-sm">
-                            <strong>{{ c.user?.name }}:</strong> {{ c.body }}
-                            <small class="text-gray-500"> · {{ formatDate(c.created_at) }}</small>
+                        <li v-for="c in commentsMap[pub.id].items" :key="c.id" class="text-sm flex items-start gap-2">
+                            <strong>{{ c.user?.name }}:</strong>
+
+                            <template v-if="c.__editing">
+                                <input v-model="c.__bodyEdit" class="border rounded px-2 py-1 flex-1" />
+                                <button @click="saveEdit(c)" class="text-blue-600 text-xs ml-2">Guardar</button>
+                                <button @click="cancelEdit(c)" class="text-gray-500 text-xs ml-1">Cancelar</button>
+                            </template>
+                            <template v-else>
+                                <span class="flex-1">{{ c.body }}</span>
+                                <small class="text-gray-500"> · {{ formatDate(c.created_at) }}</small>
+                            </template>
+
+                            <!-- Menú ⋯ -->
+                            <div v-if="canManage(c, pub)" class="ml-auto relative">
+                                <button @click.stop="c.__menu = !c.__menu" class="px-2 text-gray-500">⋯</button>
+
+                                <div v-if="c.__menu" @click.stop
+                                    class="absolute right-0 z-10 bg-white border rounded shadow text-sm py-1 w-36">
+                                    <button v-if="!c.__editing" @click="startEdit(c); c.__menu = false"
+                                        class="block w-full text-left px-3 py-1 hover:bg-gray-100">
+                                        Editar
+                                    </button>
+                                    <button @click="deleteComment(pub, c); c.__menu = false"
+                                        class="block w-full text-left px-3 py-1 hover:bg-gray-100 text-red-600">
+                                        Eliminar
+                                    </button>
+                                </div>
+                            </div>
                         </li>
                     </ul>
 
@@ -121,19 +147,30 @@ let observer = null
 const commentsMap = ref({}) // { [pubId]: { items: [], next: null, loading: false } }
 const newComment = ref({})  // { [pubId]: 'texto' }
 
+// Usuario actual y permisos para comentarios
+const me = ref(null)
+const canManage = (c, pub) =>
+    me.value && (me.value.id === c.user_id || me.value.id === pub.user_id)
+
 // Helpers
 const imgUrl = (pub) => pub.image_url ?? (pub.image ? `/storage/${pub.image}` : '')
 const onFileChange = (e) => { form.value.image = e.target.files[0] }
 const formatDate = (iso) => new Date(iso).toLocaleString()
 
+// Cerrar todos los menús de comentarios
+function closeAllMenus() {
+    Object.values(commentsMap.value).forEach(st => {
+        st.items.forEach(i => { i.__menu = false })
+    })
+}
+function onDocClick() { closeAllMenus() }
+
 // Cargar publicaciones (paginación clásica)
 async function fetchPublications(url = '/publications') {
     const { data } = await api.get(url)
     const items = data.data ?? data
-    // evitar duplicados
     const seen = new Set(publications.value.map(p => p.id))
     publications.value.push(...items.filter(p => !seen.has(p.id)))
-    // usar el next tal cual lo da la API
     nextUrl.value = data.next_page_url || null
 }
 
@@ -150,7 +187,6 @@ async function createPublication() {
     try {
         await api.post('/publications', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
         form.value = { title: '', description: '', image: null }
-        // refrescar lista desde cero
         publications.value = []
         nextUrl.value = null
         await fetchPublications()
@@ -216,6 +252,37 @@ async function addComment(pub) {
     }
 }
 
+// === edición / eliminación de comentarios ===
+function startEdit(c) {
+    c.__editing = true
+    c.__bodyEdit = c.body
+}
+function cancelEdit(c) { c.__editing = false }
+
+async function saveEdit(c) {
+    try {
+        const { data } = await api.patch(`/comments/${c.id}`, { body: c.__bodyEdit })
+        c.body = data.body
+        c.__editing = false
+    } catch (e) {
+        console.error('update comment', e.response?.status, e.response?.data)
+    }
+}
+
+async function deleteComment(pub, c) {
+    const snippet = (c.body || '').slice(0, 80)
+    const ok = window.confirm(`¿Eliminar el comentario de ${c.user?.name ?? 'usuario'}?\n"${snippet}"`)
+    if (!ok) return
+
+    try {
+        await api.delete(`/comments/${c.id}`)
+        const st = commentsMap.value[pub.id]
+        st.items = st.items.filter(i => i.id !== c.id)
+    } catch (e) {
+        console.error('delete comment', e.response?.status, e.response?.data)
+    }
+}
+
 // Observer para scroll infinito
 function startObserver() {
     observer = new IntersectionObserver(async (entries) => {
@@ -232,11 +299,19 @@ onMounted(async () => {
     await root.get('/sanctum/csrf-cookie')
     await root.post('/login', { email: 'usuario@demo.com', password: 'password' })
 
+    // Cargar usuario actual para permisos de comentarios
+    const { data: meData } = await api.get('/me')
+    me.value = meData
+
     await fetchPublications()
     startObserver()
+
+    // cerrar menús al click afuera
+    document.addEventListener('click', onDocClick)
 })
 
 onBeforeUnmount(() => {
+    document.removeEventListener('click', onDocClick)
     if (observer) observer.disconnect()
 })
 </script>

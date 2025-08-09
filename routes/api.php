@@ -38,4 +38,4 @@ Route::get('publications/{publication}/comments', [CommentController::class, 'in
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('publications/{publication}/comments', [CommentController::class, 'store']);
     Route::delete('comments/{comment}', [CommentController::class, 'destroy']);
-});
+    Route::patch('comments/{comment}', [CommentController::class, 'update']);});
