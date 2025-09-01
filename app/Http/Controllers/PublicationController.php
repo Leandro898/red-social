@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use App\Models\Publication;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use App\Models\User;
 
 class PublicationController extends Controller
 {
@@ -87,5 +88,26 @@ class PublicationController extends Controller
         if ($publication->image) Storage::disk('public')->delete($publication->image);
         $publication->delete();
         return response()->json(['message' => 'Publication deleted']);
+    }
+
+    // Endpoint para obtener las publicaciones de un usuario específico
+    public function userPublications(Request $request, User $user)
+    {
+        $authId = $request->user()?->id;
+
+        $data = \App\Models\Publication::query()
+            ->with('user:id,name')
+            ->withCount('likes')
+            ->where('user_id', $user->id)
+            ->latest()
+            ->paginate(10);
+
+        $data->getCollection()->transform(function ($pub) use ($authId) {
+            $pub->liked = $authId ? $pub->likes()->where('user_id', $authId)->exists() : false;
+            $pub->image_url = $pub->image ? url('storage/' . $pub->image) : null;
+            return $pub;
+        });
+
+        return response()->json($data);
     }
 }

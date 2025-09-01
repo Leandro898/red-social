@@ -4,6 +4,7 @@ use App\Http\Controllers\ProfileController;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
+use App\Models\User;
 
 Route::get('/', function () {
     return Inertia::render('Welcome', [
@@ -39,7 +40,12 @@ Route::get('/whoami', function () {
     ];
 });
 
-
+/**
+ * Mostrar perfil de usuario
+ */
+Route::get('/users/{user}', function (User $user) {
+    return Inertia::render('Profile/Show', ['userId' => $user->id]);
+})->name('profile.show');
 
 
 

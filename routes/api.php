@@ -5,6 +5,7 @@ use App\Http\Controllers\PublicationController;
 use App\Http\Controllers\LikeController;
 use Illuminate\Http\Request;
 use App\Http\Controllers\CommentController;
+use App\Http\Controllers\UserController;
 
 Route::apiResource('publications', PublicationController::class);
 
@@ -39,3 +40,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('publications/{publication}/comments', [CommentController::class, 'store']);
     Route::delete('comments/{comment}', [CommentController::class, 'destroy']);
     Route::patch('comments/{comment}', [CommentController::class, 'update']);});
+
+// Perfil público
+Route::get('users/{user}', [UserController::class, 'show']);
+
+// Publicaciones del usuario
+Route::get('users/{user}/publications', [PublicationController::class, 'userPublications']);
+
+// Editar perfil propio
+Route::middleware('auth:sanctum')->patch('users/me', [UserController::class, 'update']);
